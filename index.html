@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>สแกนหุ้น</title>
+<meta name="claude:search" content="A Thai-language stock screener for Thai and US stocks. Load a CSV of prices and indicators, then filter by EMA, RSI, MACD, volume, breakout, P/E, P/BV and dividend yield.">
+<style>
+:root{color-scheme:light;--bg:#fff;--fg:#1b1b1b;--line:#ddd;box-sizing:border-box;padding-top:env(safe-area-inset-top,0px);padding-bottom:env(safe-area-inset-bottom,0px)}
+@media(prefers-color-scheme:dark){:root:not([data-theme="light"]){color-scheme:dark;--bg:#161616;--fg:#eee;--line:#383838}}
+:root[data-theme="dark"]{color-scheme:dark;--bg:#161616;--fg:#eee;--line:#383838}
+body{background:var(--bg);color:var(--fg);font:15px system-ui,sans-serif;max-width:860px;margin:auto;padding:16px}
+.f{display:flex;flex-wrap:wrap;gap:12px;margin:14px 0}
+input[type=number]{width:70px}
+.t{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{padding:7px 10px;border-bottom:1px solid var(--line);text-align:right;white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+</style>
+</head>
+<body>
+<h2>สแกนหุ้น</h2>
+<div class="f">
+<label>ตลาด <select id="market"><option value="">ทั้งหมด</option><option value="TH">ไทย</option><option value="US">สหรัฐ</option></select></label>
+<label><input type="checkbox" id="ema"> ราคา &gt; EMA20 &gt; EMA50</label>
+<label><input type="checkbox" id="macd"> MACD &gt; Signal</label>
+<label><input type="checkbox" id="brk"> Breakout 20 วัน</label>
+<label>RSI <input type="number" id="rmin" placeholder="ต่ำสุด"> – <input type="number" id="rmax" placeholder="สูงสุด"></label>
+<label>Volume ≥ <input type="number" id="vol" step="0.1"> เท่า</label>
+<label>P/E ≤ <input type="number" id="pe"></label>
+<label>P/BV ≤ <input type="number" id="pbv" step="0.1"></label>
+<label>ปันผล ≥ <input type="number" id="dy" step="0.5"> %</label>
+</div>
+<p id="msg">กำลังโหลดข้อมูล…</p>
+<div class="t"><table><thead><tr><th>หุ้น</th><th>ราคา</th><th>RSI</th><th>Vol (เท่า)</th><th>P/E</th><th>P/BV</th><th>ปันผล %</th></tr></thead><tbody id="body"></tbody></table></div>
+<script>
+const $=id=>document.getElementById(id);
+let data=[];
+const num=x=>x===''||x===undefined?NaN:Number(x);
+function render(){
+  if(!data.length)return;
+  const atLeast=(v,id)=>$(id).value===''||num(v)>=Number($(id).value);
+  const atMost=(v,id)=>$(id).value===''||num(v)<=Number($(id).value);
+  // P/E และ P/BV ที่ติดลบไม่นับว่าถูก
+  const cheap=(v,id)=>$(id).value===''||(num(v)>0&&atMost(v,id));
+  const out=data.filter(r=>
+    (!$('market').value||r.market===$('market').value)&&
+    (!$('ema').checked||(num(r.close)>num(r.ema20)&&num(r.ema20)>num(r.ema50)))&&
+    (!$('macd').checked||num(r.macd)>num(r.signal))&&
+    (!$('brk').checked||r.breakout==='1')&&
+    atLeast(r.rsi,'rmin')&&atMost(r.rsi,'rmax')&&atLeast(r.vol_ratio,'vol')&&
+    cheap(r.pe,'pe')&&cheap(r.pbv,'pbv')&&atLeast(r.yield,'dy'));
+  $('body').textContent='';
+  for(const r of out){
+    const tr=$('body').insertRow();
+    for(const k of ['symbol','close','rsi','vol_ratio','pe','pbv','yield']){
+      const v=r[k];
+      tr.insertCell().textContent=!v?'–':(k==='pe'||k==='pbv')?Number(v).toFixed(2):v;
+    }
+  }
+  const date=data.map(r=>r.date).sort().pop();
+  $('msg').textContent='พบ '+out.length+' จาก '+data.length+' ตัว · ข้อมูลล่าสุด '+date;
+}
+function load(text){
+  const lines=text.replace(/^\uFEFF/,'').trim().split(/\r?\n/);
+  const head=lines.shift().split(',');
+  if(!head.includes('symbol')){$('msg').textContent='ยังไม่มีข้อมูล ให้รัน workflow ใน GitHub ก่อน';return;}
+  data=lines.map(l=>{const c=l.split(',');return Object.fromEntries(head.map((h,i)=>[h,c[i]]))});
+  render();
+}
+fetch('scan_data.csv',{cache:'no-store'})
+  .then(r=>{if(!r.ok)throw 0;return r.text()}).then(load)
+  .catch(()=>{$('msg').textContent='ยังไม่มีข้อมูล ให้รัน workflow ใน GitHub ก่อน'});
+document.querySelector('.f').oninput=render;
+</script>
+</body>
+</html>
